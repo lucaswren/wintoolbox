@@ -8,7 +8,7 @@ import RdpClientHistory from '../components/RdpClientHistory.vue'
 import RdpLoginLogs from '../components/RdpLoginLogs.vue'
 import { useRdpSafety } from '../composables/useRdpSafety.js'
 
-const { status: safety } = useRdpSafety()
+const { status: safety, unavailable } = useRdpSafety()
 const activeTab = ref('connection')
 
 defineProps({
@@ -101,6 +101,7 @@ defineEmits([
                     busy ||
                     status?.rdpAvailable === false ||
                     safety?.pending ||
+                    unavailable ||
                     !safety?.session?.known
                   "
                   @click="$emit('save-port')"
@@ -112,6 +113,7 @@ defineEmits([
                     busy ||
                     status?.rdpAvailable === false ||
                     safety?.pending ||
+                    unavailable ||
                     !safety?.session?.known ||
                     safety?.session?.remote
                   "
@@ -124,6 +126,7 @@ defineEmits([
                   :disabled="
                     busy ||
                     safety?.pending ||
+                    unavailable ||
                     !safety?.session?.known ||
                     status?.rdpAvailable === false ||
                     status?.rdpNLAUnknown ||
@@ -136,6 +139,7 @@ defineEmits([
                   :disabled="
                     busy ||
                     safety?.pending ||
+                    unavailable ||
                     !safety?.session?.known ||
                     status?.rdpAvailable === false ||
                     status?.rdpNLAUnknown ||

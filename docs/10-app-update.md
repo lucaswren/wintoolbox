@@ -12,7 +12,7 @@ The page shows current/latest versions, release notes, package name, verificatio
 
 The updater verifies the file before and after copying, retains the previous executable and attempts rollback if replacement/startup fails. Its limited startup check does not prove that the UI is fully ready. Diagnostic logs are stored under the user cache `WinToolbox/updates/last-install.log`.
 
-If you have any earlier 1.2.0 build, manually download and replace the executable with the current 1.2.0 release. Automatic update requires a higher version number.
+Use Check for updates in 1.2.0 to get 1.2.1, or download the executable from GitHub Releases.
 
 ![App update](images/en/10-app-update.png)
 

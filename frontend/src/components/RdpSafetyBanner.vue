@@ -123,4 +123,24 @@ async function finish(restore) {
 .rdp-safety-actions :deep(.el-button) {
   margin: 0;
 }
+@media (max-height: 620px) {
+  .rdp-safety-banner :deep(.el-alert) {
+    padding: 6px 12px;
+  }
+  .rdp-safety-banner :deep(.el-alert__icon) {
+    display: none;
+  }
+  .rdp-safety-banner p {
+    margin: 3px 0 6px;
+    line-height: 1.35;
+  }
+  .rdp-safety-actions {
+    gap: 5px;
+  }
+  .rdp-safety-actions :deep(.el-button) {
+    padding: 6px 9px;
+    height: 28px;
+    font-size: 13px;
+  }
+}
 </style>

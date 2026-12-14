@@ -9,7 +9,7 @@
 3. Open the executable and accept the Windows administrator prompt. If Windows SmartScreen prompts you, check the source and checksum before selecting **More info → Run anyway**.
 
 ```powershell
-Get-FileHash .\WinToolBox-v1.2.0-windows-amd64.exe -Algorithm SHA256
+Get-FileHash .\WinToolBox-v1.2.1-windows-amd64.exe -Algorithm SHA256
 ```
 
 On first launch, WinToolBox may download and install the Microsoft WebView2 runtime if it is missing. This requires internet access. Use the language selector at the top left to change the app language.

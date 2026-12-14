@@ -4,7 +4,7 @@
 
 WinToolBox 是 Windows 本機管理工具箱，可檢視系統資訊，管理本機帳戶、遠端桌面、防火牆規則、Microsoft Defender、時間同步、電源及更新。使用 Go、Wails、Vue 與 Element Plus 開發。
 
-版本：v1.2.0
+版本：v1.2.1
 
 ## 文件
 
@@ -20,11 +20,11 @@ WinToolBox 是 Windows 本機管理工具箱，可檢視系統資訊，管理本
 - [09 · 系統更新](./docs/zh-Hant/09-windows-update.md)
 - [全部功能文件](./docs/zh-Hant/README.md)
 
-## 1.2.0
+## 1.2.1
 
-網路檢查支援 TCPing、可停止的 MTR 和 IPv4/IPv6 公網出口查詢，可指定本機來源 IP。已安裝較早 1.2.0 版本的使用者需手動替換 EXE。
+修正部分 Windows 系統無法讀取事件記錄的問題。帳戶操作會再次核對使用者，遠端桌面連線狀態不明時會暫停提交設定。
 
-[1.2.0 下載](https://github.com/lucaswren/wintoolbox/releases/tag/v1.2.0)
+[1.2.1 下載](https://github.com/lucaswren/wintoolbox/releases/tag/v1.2.1)
 
 ## v1.1.2 發布說明
 
@@ -147,7 +147,7 @@ wails dev
 2. 用 Release / `*.sha256` 中的哈希校驗後再執行
 
 ```powershell
-Get-FileHash .\WinToolBox-v1.2.0-windows-amd64.exe -Algorithm SHA256
+Get-FileHash .\WinToolBox-v1.2.1-windows-amd64.exe -Algorithm SHA256
 ```
 
 ## 技術棧

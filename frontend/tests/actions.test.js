@@ -300,13 +300,13 @@ test('account rename selects new name before refresh and preserves input on fail
       const actions = useSystemActions({
         busy: { value: false },
         form,
-        state: {},
+        state: { accounts: [{ name: 'OldName' }] },
         appendLog() {},
         getModule: () => 'account',
         refresh: async () => {
           refreshes++
           assert.equal(form.accUser, mode === 'success' ? 'NewName' : 'OldName')
-          return {}
+          return { accounts: [{ name: form.accUser }] }
         },
       })
       assert.equal(await actions.onAccRename(), mode === 'success')
@@ -317,5 +317,120 @@ test('account rename selects new name before refresh and preserves input on fail
   } finally {
     api.renameAccount = original
     globalThis.ElMessageBox.confirm = confirm
+  }
+})
+
+test('all account writes abort if selection or list identity changes during confirmation', async () => {
+  const { useSystemActions } = await import('../src/composables/useSystemActions.js')
+  const confirm = globalThis.ElMessageBox.confirm
+  const previous = globalThis.window
+  let writes = 0
+  globalThis.window = {
+    go: {
+      ui: {
+        App: new Proxy(
+          {},
+          {
+            get: () => () => {
+              writes++
+            },
+          },
+        ),
+      },
+    },
+  }
+  try {
+    for (const name of ['onAccPass', 'onAccRename', 'onAccEnabled', 'onAccAdmin']) {
+      for (const sameName of [true, false]) {
+        const form = { accUser: 'A', accPass1: 'mock', accPass2: 'mock', accNewName: 'C' }
+        const state = { accounts: [{ name: 'A' }, { name: 'B' }] }
+        const operation = {}
+        globalThis.ElMessageBox.confirm = async () => {
+          if (sameName) state.accounts = [{ name: 'A' }]
+          else form.accUser = 'B'
+        }
+        const actions = useSystemActions({
+          busy: { value: false },
+          form,
+          state,
+          operation,
+          appendLog() {},
+          getModule: () => 'account',
+          refresh: async () => state,
+        })
+        await actions[name](true)
+        assert.equal(operation.phase, 'failed')
+        assert.equal(writes, 0)
+      }
+    }
+  } finally {
+    globalThis.ElMessageBox.confirm = confirm
+    globalThis.window = previous
+  }
+})
+test('invalid delay or port cannot silently become an integer', async () => {
+  const { normalizePort } = await import('../src/composables/actionRunner.js')
+  const { useSystemActions } = await import('../src/composables/useSystemActions.js')
+  for (const value of [null, undefined, '', -1, 8080.9, 65536])
+    assert.equal(normalizePort(value), 0)
+  assert.equal(normalizePort('443'), 443)
+  const original = globalThis.ElMessageBox.confirm
+  let confirmations = 0
+  globalThis.ElMessageBox.confirm = async () => {
+    confirmations++
+    throw Error('cancel')
+  }
+  try {
+    for (const powerDelay of [0.5, null, undefined, -1, 604801, 0, 604800]) {
+      const a = useSystemActions({ form: { powerDelay }, busy: { value: false } })
+      a.onShutdown()
+      await Promise.resolve()
+      a.onRestart()
+      await Promise.resolve()
+    }
+    assert.equal(confirmations, 4)
+  } finally {
+    globalThis.ElMessageBox.confirm = original
+  }
+})
+test('known contradictory readback never reports success', async () => {
+  const operation = {}
+  for (const actual of [false, true]) {
+    const run = createRunner({
+      busy: { value: false },
+      operation,
+      appendLog() {},
+      getModule: () => 'defender',
+      refresh: async () => ({ defenderDisabled: actual }),
+    })
+    await run(async () => {}, 'done', { verify: (s) => s.defenderDisabled === true })
+    assert.equal(operation.phase, actual ? 'completed' : 'warning')
+  }
+})
+test('read failures are isolated by module and recover on retry', async () => {
+  const previous = globalThis.window
+  const bridge = {
+    GetStatus: async () => {
+      throw Error('offline')
+    },
+    GetModuleStatus: async () => ({ defenderDisabled: true, defenderUnknown: false }),
+  }
+  globalThis.window = { go: { ui: { App: bridge } } }
+  try {
+    const app = useAppState({ appendLog() {} })
+    const first = app.refresh()
+    assert.equal(app.phases.defender, 'loading')
+    await assert.rejects(first)
+    assert.equal(app.phases.defender, 'failed')
+    assert.equal(app.state.defenderUnknown, true)
+    await app.refresh(false, false, false, 'defender')
+    assert.equal(app.phases.defender, 'ready')
+    assert.equal(app.phases.update, 'failed')
+    bridge.GetModuleStatus = bridge.GetStatus
+    await assert.rejects(app.refresh(false, false, false, 'defender'))
+    assert.equal(app.phases.defender, 'failed')
+    assert.equal(app.state.defenderDisabled, true)
+  } finally {
+    globalThis.window = previous
   }
 })

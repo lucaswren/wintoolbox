@@ -12,7 +12,7 @@ const cases = [
 ]
 const keys = ['overview','network','systemlogs','account','rdp','firewall','defender','harden','time','power','update','selfupdate']
 async function main() {
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE })
   const out = path.join(root, 'artifacts/ui/i18n')
   fs.mkdirSync(out, {recursive:true})
   try {
@@ -23,7 +23,14 @@ async function main() {
       await page.setViewportSize({width:1280,height:800});
       const errors = []
       page.on('pageerror', error => errors.push(String(error)))
-      await page.goto('http://127.0.0.1:5173', {waitUntil:'networkidle'})
+      const dist = path.resolve(root, 'frontend/dist')
+      await page.route('**/*', route => {
+        const url = new URL(route.request().url())
+        const file = path.resolve(dist, url.pathname.slice(1) || 'index.html')
+        if(url.hostname !== 'wintoolbox.test' || !file.startsWith(dist + path.sep) || !fs.existsSync(file)) return route.abort()
+        return route.fulfill({path:file})
+      })
+      await page.goto('http://wintoolbox.test/', {waitUntil:'networkidle'})
       assert.equal(await page.locator('html').getAttribute('lang'), tc.language)
       await page.locator('.app-aside .el-select__wrapper').click()
       assert.deepEqual(await page.getByRole('option').allTextContents(),['English','繁體中文','简体中文'])
@@ -72,7 +79,9 @@ async function main() {
       await page.getByRole('button',{name:catalog['移除高危拦截'],exact:true}).click()
       await page.locator('.el-message-box').getByRole('button',{name:catalog['确定'],exact:true}).click()
       await page.locator('.operation-status.failed').waitFor()
-      assert.ok((await page.locator('.operation-status').innerText()).includes('445'))
+      await page.locator('.operation-status').getByRole('button',{name:catalog['查看日志'],exact:true}).click()
+      assert.ok((await page.locator('.op-log__body').innerText()).includes('simulated failure: port 445'))
+      await page.locator('.op-log__head button').first().click()
       await page.locator('.operation-status').getByRole('button',{name:catalog['关闭提示'],exact:true}).click()
       await page.evaluate(()=>{
         const api=window.go.ui.App

@@ -8,7 +8,7 @@ const props = defineProps({
   busy: { type: Boolean, default: false },
   section: { type: String, default: 'access' },
 })
-const { status, error, loading, refresh } = useRdpSafety()
+const { status, error, loading, unavailable, refresh } = useRdpSafety()
 const sources = ref('')
 const working = ref(false)
 const actionError = ref('')
@@ -46,7 +46,7 @@ async function apply() {
 <template>
   <el-card v-if="section === 'access'" class="wt-card" shadow="never">
     <div class="wt-inline-row">
-      <span v-if="!status || error">{{ t('连接状态未确认') }}</span>
+      <span v-if="unavailable">{{ t('连接状态未确认') }}</span>
       <span v-else-if="status.listening">{{ t('本机正在监听端口 {0}', [status.port]) }}</span>
       <span v-else>{{ t('未检测到远程桌面监听，请先检查服务。') }}</span>
       <el-button :loading="loading" :disabled="working" @click="refresh">{{
@@ -79,8 +79,7 @@ async function apply() {
         :disabled="
           busy ||
           loading ||
-          !status ||
-          !!error ||
+          unavailable ||
           status.pending ||
           !status.session?.known ||
           !sources.trim()

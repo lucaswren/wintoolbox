@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -128,61 +129,86 @@ func Disable() error {
 		return fmt.Errorf("写入更新策略失败: %w", err)
 	}
 
-	for _, name := range updateServices {
-		_, _ = syscmd.Run("sc", "stop", name)
-		out, err := syscmd.Run("sc", "config", name, "start=", "disabled")
-		if err != nil {
-			msg := strings.TrimSpace(out)
-			if msg == "" {
-				msg = err.Error()
-			}
-			if serviceMissing(msg) || accessDenied(msg) {
-				_ = setServiceStartDWORD(name, 4)
-				continue
-			}
-			_ = setServiceStartDWORD(name, 4)
-		}
-	}
-
-	setUpdateTasks(false)
-	st := GetStatus()
-	if st.Unknown || !st.Disabled {
-		return fmt.Errorf("已提交关闭更新，但复查仍显示运行中: %s", st.Detail)
-	}
-	return nil
+	return applyUpdateComponents(false)
 }
 
-// Enable restores Windows Update from the Disable() snapshot when available;
-// otherwise clears WinToolbox policy keys and applies default service start types.
+// Enable restores the captured settings, which may themselves disable updates.
 func Enable() error {
 	restored, err := restoreUpdateSnapshot()
 	if err != nil {
 		return fmt.Errorf("按关闭前配置备份恢复更新失败: %w", err)
 	}
-	if !restored {
-		if err := clearUpdatePolicy(); err != nil {
-			return fmt.Errorf("清除更新限制策略失败: %w", err)
-		}
-		for _, name := range updateServices {
-			if err := applyServiceStart(name, defaultStartType[name]); err != nil {
-				return fmt.Errorf("恢复服务 %s 失败: %w", name, err)
-			}
-		}
-		setUpdateTasks(true)
-	}
-
-	if !restored {
-		for _, name := range []string{"wuauserv", "UsoSvc", "DoSvc"} {
-			_, _ = syscmd.Run("sc", "start", name)
-		}
-	}
-
-	st := GetStatus()
-	if !restored && (st.Disabled || st.Unknown) {
-		return fmt.Errorf("已提交恢复更新，但复查仍显示已关闭: %s", st.Detail)
-	}
 	if restored {
 		return clearBackup()
+	}
+	if err := clearUpdatePolicy(); err != nil {
+		return fmt.Errorf("清除更新限制策略失败: %w", err)
+	}
+	return applyUpdateComponents(true)
+}
+
+// A policy alone can satisfy Status.Disabled. Verify every requested service
+// and task separately, keeping the backup on any incomplete operation.
+func applyUpdateComponents(enable bool) error {
+	var failures []error
+	if err := configureUpdateServices(enable, serviceStartType, applyServiceStart, changeRunningState); err != nil {
+		failures = append(failures, err)
+	}
+	if err := setUpdateTasks(enable, readTaskState, syscmd.Run); err != nil {
+		failures = append(failures, err)
+	}
+	st := GetStatus()
+	if st.Unknown || st.Disabled == enable {
+		failures = append(failures, fmt.Errorf("更新状态复查不一致: %s", st.Detail))
+	}
+	return errors.Join(failures...)
+}
+
+func configureUpdateServices(enable bool, read func(string) string, configure func(string, string) error, change func(string, bool) error) error {
+	var failures []error
+	for _, name := range updateServices {
+		switch read(name) {
+		case "unknown":
+			failures = append(failures, fmt.Errorf("无法读取服务 %s 的启动方式", name))
+			continue
+		case "n/a":
+			continue
+		}
+		start := "disabled"
+		if enable {
+			start = defaultStartType[name]
+		} else if err := change(name, false); err != nil {
+			failures = append(failures, err)
+		}
+		if err := configure(name, start); err != nil {
+			failures = append(failures, fmt.Errorf("配置服务 %s: %w", name, err))
+			continue
+		}
+		expected := start
+		if expected == "demand" {
+			expected = "manual"
+		}
+		if got := read(name); got != expected {
+			failures = append(failures, fmt.Errorf("服务 %s 启动方式复查不一致: %s", name, got))
+			continue
+		}
+		if enable && start == "auto" {
+			if err := change(name, true); err != nil {
+				failures = append(failures, err)
+			}
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func changeRunningState(name string, start bool) error {
+	verb, already := "stop", "1062"
+	if start {
+		verb, already = "start", "1056"
+	}
+	out, err := syscmd.Run("sc", verb, name)
+	if err != nil && !strings.Contains(out, already) {
+		return fmt.Errorf("服务 %s (%s): %w", name, verb, err)
 	}
 	return nil
 }
@@ -315,8 +341,11 @@ func restoreUpdateSnapshot() (bool, error) {
 		if v == 1 {
 			flag = "/Enable"
 		}
+		if enabled, ok := taskEnabled(tn); ok && enabled == (v == 1) {
+			continue
+		}
 		if _, err := syscmd.Run("schtasks", "/Change", "/TN", tn, flag); err != nil {
-			return false, err
+			return false, fmt.Errorf("恢复任务 %s: %w", tn, err)
 		}
 		enabled, ok := taskEnabled(tn)
 		if !ok || enabled != (v == 1) {
@@ -473,14 +502,33 @@ func clearUpdatePolicy() error {
 	return nil
 }
 
-func setUpdateTasks(enable bool) {
-	flag := "/Disable"
+func setUpdateTasks(enable bool, read func(string) (uint32, error), run func(string, ...string) (string, error)) error {
+	flag, want := "/Disable", uint32(0)
 	if enable {
-		flag = "/Enable"
+		flag, want = "/Enable", 1
 	}
+	var failures []error
 	for _, task := range updateTaskNames {
-		_, _ = syscmd.Run("schtasks", "/Change", "/TN", task, flag)
+		before, err := read(task)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("读取任务 %s: %w", task, err))
+			continue
+		}
+		if before == 2 || before == want {
+			continue
+		}
+		if _, err := run("schtasks", "/Change", "/TN", task, flag); err != nil {
+			failures = append(failures, fmt.Errorf("配置任务 %s: %w", task, err))
+			continue
+		}
+		after, err := read(task)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("复查任务 %s: %w", task, err))
+		} else if after != want {
+			failures = append(failures, fmt.Errorf("任务状态复查不一致: %s", task))
+		}
 	}
+	return errors.Join(failures...)
 }
 
 func taskEnabled(tn string) (enabled bool, ok bool) {
@@ -535,14 +583,6 @@ func serviceMissing(msg string) bool {
 	return strings.Contains(lower, "1060") ||
 		strings.Contains(msg, "指定的服务未安装") ||
 		strings.Contains(lower, "does not exist")
-}
-
-func accessDenied(msg string) bool {
-	lower := strings.ToLower(msg)
-	return strings.Contains(lower, "access is denied") ||
-		strings.Contains(msg, "拒绝访问") ||
-		strings.Contains(msg, "FAILED 5") ||
-		strings.Contains(lower, "openService failed 5")
 }
 
 func readNoAutoUpdate() (value bool, ok bool) {

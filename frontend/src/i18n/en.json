@@ -1056,5 +1056,11 @@
   "无法读取本机源地址，请刷新重试。": "Could not read local source addresses. Select Refresh to retry.",
   "停止 MTR": "Stop MTR",
   "已完成 {0}/{1} 轮。": "Completed {0}/{1} rounds.",
-  "已停止 MTR，保留已取得的结果。": "MTR stopped. Results collected so far are retained."
+  "已停止 MTR，保留已取得的结果。": "MTR stopped. Results collected so far are retained.",
+  "状态读取失败，请刷新重试": "Could not read status. Refresh to retry.",
+  "刷新失败，当前为上次结果，请重试": "Refresh failed. Showing previous results. Try again.",
+  "检查失败": "Check failed",
+  "当前状态与操作目标不符": "Current status does not match the requested change.",
+  "账户已变化，请重新选择": "Account changed. Select it again.",
+  "请输入 0 到 604800 之间的整数秒数。": "Enter whole seconds from 0 to 604800."
 }

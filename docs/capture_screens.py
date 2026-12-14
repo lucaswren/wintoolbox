@@ -53,10 +53,10 @@ MOCK_JS = r"""
     winrmHardened: false, winrmUnknown: false, winrmDetail: 'WinRM not hardened',
     anonymousOK: false, anonymousUnknown: false, anonymousDetail: 'Anonymous enum allowed'
   };
-  const appInfo = { name: 'WinToolBox', version: 'v1.2.0' };
+  const appInfo = { name: 'WinToolBox', version: 'v1.2.1' };
   const rules = [{ name: 'WinToolbox-Allow-8080', port: '8080', enabled: true }];
   const history = [{ kind: 'mru', host: '10.0.0.8', username: 'Administrator', source: 'MRU', detail: '', sid: '' }, { kind: 'credential', host: 'TERMSRV/server.example', username: 'ops', source: 'Credential Manager', detail: 'TERMSRV/server.example', sid: '' }, { kind: 'cache', host: 'Cache', username: '', source: 'mstsc', detail: 'Bitmap cache', sid: '' }];
-  const upd = { currentVersion: 'v1.2.0', latestVersion: 'v1.2.0', hasUpdate: false, assetName: '', assetURL: '', assetSize: 0, assetSHA256: '', notes: '', downloaded: false, downloadPath: '', verified: false, error: '' };
+  const upd = { currentVersion: 'v1.2.1', latestVersion: 'v1.2.1', hasUpdate: false, assetName: '', assetURL: '', assetSize: 0, assetSHA256: '', notes: '', downloaded: false, downloadPath: '', verified: false, error: '' };
   const ok = (v) => Promise.resolve(v);
   const noop = () => ok(null);
   const rdpSafety = { session: { id: 2, known: true, remote: true }, pending: false, transaction: '', deadline: '', phase: 'idle', kind: '', addresses: [], port: 3389, listening: true, service: 'Running', profiles: 'Domain=True/Block; Private=True/Block; Public=True/Block', rules: [{ name: 'RDP-TCP', action: 'Allow', protocol: 'TCP', ports: '3389', addresses: 'Any', source: 'Local', profile: 'Any' }], warnings: [], canConfirm: false };

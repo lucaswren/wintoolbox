@@ -30,9 +30,19 @@ test('RDP safety refresh coalesces requests and retains pending state on errors'
     assert.equal(safety.status.value.transaction, 'transaction-one')
     assert.equal(safety.status.value.canConfirm, false)
     assert.equal(safety.error.value, 'provider unavailable')
+    assert.equal(safety.unavailable.value, true)
     assert.equal(safety.loading.value, false)
-    api.getRdpSafetyStatus = async () => ({ pending: false, phase: 'rolled-back' })
+    api.getRdpSafetyStatus = async () => ({
+      pending: true,
+      port: 0,
+      transaction: 'transaction-one',
+    })
     await safety.refresh()
+    assert.equal(safety.unavailable.value, true)
+    assert.equal(safety.status.value.transaction, 'transaction-one')
+    api.getRdpSafetyStatus = async () => ({ pending: false, phase: 'rolled-back', port: 3389 })
+    await safety.refresh()
+    assert.equal(safety.unavailable.value, false)
     assert.equal(safety.status.value.pending, false)
     assert.equal(safety.error.value, '')
   } finally {

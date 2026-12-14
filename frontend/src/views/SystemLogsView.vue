@@ -4,6 +4,7 @@ import { api } from '../api/index.js'
 import { locale, t } from '../i18n/index.js'
 import '../components/log-results.css'
 
+const emit = defineEmits(['loaded', 'cleared'])
 const days = ref(7),
   limit = ref(300),
   category = ref(''),
@@ -90,6 +91,7 @@ async function refresh() {
   try {
     report.value = await api.getSystemEventReport(scope.days, scope.limit)
     loadedScope.value = scope
+    emit('loaded')
     selected.value = null
     finding.value = null
   } catch (e) {
@@ -111,6 +113,7 @@ function clearResults() {
   closeDetails()
   report.value = null
   loadedScope.value = null
+  emit('cleared')
   error.value = ''
   category.value = ''
   search.value = ''

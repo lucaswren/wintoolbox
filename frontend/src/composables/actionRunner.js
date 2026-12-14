@@ -3,7 +3,7 @@ export function createRunner({ busy, appendLog, refresh, getModule, operation })
   return async function run(
     fn,
     successMsg,
-    { confirm, confirmType = 'warning', skipRefresh, title } = {},
+    { confirm, confirmType = 'warning', skipRefresh, title, verify } = {},
   ) {
     if (busy.value) {
       ElMessage.info(t('上一操作仍在进行，请稍候'))
@@ -59,6 +59,8 @@ export function createRunner({ busy, appendLog, refresh, getModule, operation })
         try {
           const snapshot = await refresh(false, module)
           if (snapshot && stateIsUnknown(snapshot, module)) verificationError = t('部分状态未知')
+          if (!error && !verificationError && verify && (!snapshot || !verify(snapshot)))
+            verificationError = t('当前状态与操作目标不符')
           if (snapshot?.warnings?.length)
             verificationError = snapshot.warnings.map((value) => t(value)).join('; ')
         } catch (e) {
@@ -105,10 +107,7 @@ export function powerDelayLabel(seconds) {
 
 export function normalizePort(value, fallback = 0) {
   const n = Number(value)
-  if (!Number.isFinite(n)) return fallback
-  const p = Math.floor(n)
-  if (p < 1 || p > 65535) return fallback
-  return p
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : fallback
 }
 
 function stateIsUnknown(snapshot, module) {

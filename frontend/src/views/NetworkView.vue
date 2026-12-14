@@ -144,6 +144,14 @@ async function stopTrace() {
   <div data-view="network">
     <p class="page-desc">{{ t('检查从这台电脑到目标的连接。输入域名或 IP 地址即可开始。') }}</p>
     <el-card shadow="never" class="wt-card">
+      <el-button
+        v-if="busy === 'trace'"
+        type="warning"
+        style="margin-bottom: 12px"
+        :loading="stopping"
+        @click="stopTrace"
+        >{{ t('停止 MTR') }}</el-button
+      >
       <form class="network-form" @submit.prevent="run('basic')">
         <label>
           <span>{{ t('目标地址') }}</span>
@@ -380,9 +388,6 @@ async function stopTrace() {
               @click="run('trace')"
               >{{ t('运行 MTR') }}</el-button
             >
-            <el-button v-if="busy === 'trace'" :loading="stopping" @click="stopTrace">{{
-              t('停止 MTR')
-            }}</el-button>
           </div>
           <template v-if="trace">
             <p v-if="trace.source" class="wt-hint network-address">

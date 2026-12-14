@@ -84,7 +84,7 @@ func ReadLoginReport(ctx context.Context, days, limit int) (ServerEvents, error)
 		return ServerEvents{}, fmt.Errorf("日志范围须为 1–90 天，条数须为 50–1000")
 	}
 	// Log reads never install recovery scripts, adjust ACLs, or acquire the network mutex.
-	out, err := syscmd.RunPSContext(ctx, fmt.Sprintf("$days=%d; $limit=%d\n%s", days, limit, eventsScript))
+	out, err := syscmd.RunPSJSONContext(ctx, fmt.Sprintf("$days=%d; $limit=%d\n%s", days, limit, eventsScript))
 	if err != nil {
 		return ServerEvents{}, fmt.Errorf("读取远程登录日志失败: %w", err)
 	}

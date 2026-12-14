@@ -74,6 +74,7 @@ const operation = reactive({ phase: 'idle', title: '', detail: '', elapsed: 0, m
 const logs = ref([])
 const opLog = ref(null)
 const appUpdate = reactive({
+  checkFailed: false,
   currentVersion: '',
   latestVersion: '',
   hasUpdate: false,
@@ -91,9 +92,18 @@ const appUpdate = reactive({
   bytesPerSecond: 0,
 })
 const appUpdateChecking = ref(false)
-const autoDownload = ref(localStorage.getItem('wintoolbox.autoDownload') !== 'false')
+const autoDownload = ref(true)
+try {
+  autoDownload.value = localStorage.getItem('wintoolbox.autoDownload') !== 'false'
+} catch {
+  /* Use the in-memory default. */
+}
 watch(autoDownload, (value) => {
-  localStorage.setItem('wintoolbox.autoDownload', String(value))
+  try {
+    localStorage.setItem('wintoolbox.autoDownload', String(value))
+  } catch {
+    /* Session only. */
+  }
 })
 
 function appendLog(msg, module = active.value) {
@@ -106,8 +116,8 @@ let updateInfoRevision = 0
 function applyAppUpdateInfo(info) {
   if (!info) return
   updateInfoRevision++
-  appUpdate.currentVersion = info.currentVersion || ''
-  appUpdate.latestVersion = info.latestVersion || ''
+  appUpdate.currentVersion = String(info.currentVersion || '').replace(/^v/i, '')
+  appUpdate.latestVersion = String(info.latestVersion || '').replace(/^v/i, '')
   appUpdate.hasUpdate = !!info.hasUpdate
   appUpdate.assetName = info.assetName || ''
   appUpdate.assetURL = info.assetURL || ''
@@ -126,6 +136,7 @@ function applyAppUpdateInfo(info) {
 const {
   loading,
   updatedAt,
+  phases,
   overviewDetailLoading,
   state,
   form,
@@ -139,6 +150,13 @@ const {
   rdpHistoryLoading,
 } = useAppState({ appendLog })
 
+const activePhase = computed(() => phases[active.value])
+const controlsBusy = computed(
+  () => busy.value || (activePhase.value !== undefined && activePhase.value !== 'ready'),
+)
+function stamp(key) {
+  updatedAt[key] = new Date().toLocaleTimeString(locale.value, { hour12: false })
+}
 const actions = useSystemActions({
   busy,
   operation,
@@ -147,7 +165,6 @@ const actions = useSystemActions({
   getModule: () => active.value,
   form,
   state,
-  ensureFirewallRules,
   ensureRdpHistory,
 })
 
@@ -208,8 +225,14 @@ const APP_VERSION = ref(APP_VERSION_FALLBACK)
 async function onCheckAppUpdate(showToast = true) {
   if (appUpdateChecking.value || busy.value) return
   appUpdateChecking.value = true
+  let checked = false
   try {
     const info = await api.checkAppUpdate()
+    if (!info?.latestVersion || info.error)
+      throw Error(info?.error || t('状态读取失败，请刷新重试'))
+    checked = true
+    stamp('selfupdate')
+    appUpdate.checkFailed = false
     applyAppUpdateInfo(info)
     if (info?.hasUpdate) {
       appendLog(t('发现新版本 v{0}', [info.latestVersion]))
@@ -227,16 +250,24 @@ async function onCheckAppUpdate(showToast = true) {
     }
   } catch (e) {
     const msg = t(e?.message || String(e))
-    appUpdate.error = msg
-    appendLog(t('检查更新失败: ') + msg)
-    if (showToast) ElMessage.error(t('检查更新失败: ') + msg)
+    appUpdate.checkFailed = !checked
+    if (!checked) {
+      applyAppUpdateInfo({ currentVersion: APP_VERSION.value })
+      delete updatedAt.selfupdate
+    } else {
+      updateInfoRevision++
+      appUpdate.downloading = false
+    }
+    appUpdate.error = t(checked ? '下载更新失败: ' : '检查更新失败: ') + msg
+    appendLog(appUpdate.error, 'selfupdate')
+    if (showToast) ElMessage.error(appUpdate.error)
   } finally {
     appUpdateChecking.value = false
   }
 }
 
 async function onDownloadAppUpdate() {
-  if (busy.value || appUpdateChecking.value) return
+  if (busy.value || appUpdateChecking.value || appUpdate.checkFailed) return
   busy.value = true
   try {
     const info = await api.downloadAppUpdate()
@@ -245,7 +276,10 @@ async function onDownloadAppUpdate() {
     ElMessage.success(info.verified ? t('更新包已下载并完成 SHA256 校验') : t('更新包已下载'))
   } catch (e) {
     const msg = t(e?.message || String(e))
-    appendLog(t('下载更新失败: ') + msg)
+    updateInfoRevision++
+    appUpdate.downloading = false
+    appUpdate.error = t('下载更新失败: ') + msg
+    appendLog(appUpdate.error, 'selfupdate')
     ElMessage.error(t('下载更新失败: ') + msg)
   } finally {
     busy.value = false
@@ -253,7 +287,7 @@ async function onDownloadAppUpdate() {
 }
 
 async function onApplyAppUpdate() {
-  if (busy.value || appUpdateChecking.value) return
+  if (busy.value || appUpdateChecking.value || appUpdate.checkFailed) return
   busy.value = true
   try {
     await ElMessageBox.confirm(
@@ -274,26 +308,6 @@ async function onApplyAppUpdate() {
     appendLog(t('安装更新失败: ') + msg)
     ElMessage.error(t('安装更新失败: ') + msg)
     busy.value = false
-  }
-}
-
-async function backgroundAppUpdate() {
-  if (appUpdateChecking.value || busy.value) return
-  appUpdateChecking.value = true
-  try {
-    const info = await api.checkAppUpdate()
-    applyAppUpdateInfo(info)
-    if (!info?.hasUpdate || !autoDownload.value) return
-    appendLog(t('后台发现新版本 v{0}，开始下载并校验', [info.latestVersion]))
-    if (!info.downloaded || !info.verified) {
-      const dl = await api.downloadAppUpdate()
-      applyAppUpdateInfo(dl)
-      appendLog(t('更新包已下载并校验，可在「软件更新」中安装', []))
-    }
-  } catch (e) {
-    appendLog(t('后台检查更新失败: ') + (e?.message || e))
-  } finally {
-    appUpdateChecking.value = false
   }
 }
 
@@ -320,11 +334,12 @@ onMounted(async () => {
     /* refresh already reported */
   }
   ensureTimeZones()
-  backgroundAppUpdate()
+  if (!updatedAt.selfupdate) onCheckAppUpdate(false)
 })
 
 async function onRefresh() {
-  if (active.value === 'systemlogs') {
+  const key = active.value
+  if (key === 'systemlogs') {
     await systemLogsView.value?.refresh()
     return
   }
@@ -332,8 +347,8 @@ async function onRefresh() {
     const queueDetail = active.value === 'overview'
     const healthRefresh = queueDetail ? overviewView.value?.refreshHealth() : undefined
     await Promise.all([refreshActive(true, true, queueDetail), healthRefresh])
-    if (active.value === 'time') await ensureTimeZones()
-    if (active.value === 'selfupdate') await onCheckAppUpdate(false)
+    if (key === 'time') await ensureTimeZones()
+    if (key === 'selfupdate') await onCheckAppUpdate(false)
   } catch {
     /* refresh already reported */
   }
@@ -347,7 +362,8 @@ onMounted(() => {
     const revision = updateInfoRevision
     try {
       const info = await api.getAppUpdateInfo()
-      if (info?.currentVersion && revision === updateInfoRevision) applyAppUpdateInfo(info)
+      if (info?.currentVersion && revision === updateInfoRevision && !appUpdate.checkFailed)
+        applyAppUpdateInfo(info)
     } catch {
       /* next poll retries */
     } finally {
@@ -365,7 +381,7 @@ async function refreshActive(
   const key = module || active.value
   if (['power', 'selfupdate', 'systemlogs'].includes(key)) return
   const snapshot = await refresh(showLog, invalidate, queueDetail || key === 'overview', key)
-  if (key === 'firewall') await ensureFirewallRules()
+  if (key === 'firewall') return { ...snapshot, rules: await ensureFirewallRules() }
   return snapshot
 }
 async function cancelUpdateDownload() {
@@ -384,13 +400,11 @@ async function cancelUpdateDownload() {
             <div class="brand__sub">{{ t('本地运维工具箱') }}</div>
           </div>
         </div>
-        <div class="brand__meta">
-          <span class="brand__ver">{{ APP_VERSION }}</span>
-        </div>
+
         <el-select
           :model-value="locale"
           aria-label="Language / 语言 / 語言"
-          style="margin: 0 12px 12px; width: calc(100% - 24px)"
+          class="language-picker"
           @update:model-value="setLocale"
         >
           <el-option
@@ -418,7 +432,7 @@ async function cancelUpdateDownload() {
         </el-menu>
 
         <div class="aside-foot">
-          <div>Copyright © WinToolBox</div>
+          <span>© WinToolBox</span><span class="brand__ver">{{ APP_VERSION }}</span>
         </div>
       </el-aside>
 
@@ -428,18 +442,16 @@ async function cancelUpdateDownload() {
             <div class="header-title">{{ activeMenu?.title }}</div>
             <div class="header-desc">
               {{ activeMenu?.desc
-              }}<span v-if="active !== 'network' && (updatedAt[active] || updatedAt.all)"
-                >{{ t('· 状态采集') }} {{ updatedAt[active] || updatedAt.all }}</span
-              >
+              }}<span v-if="updatedAt[active]">{{ t('· 状态采集') }} {{ updatedAt[active] }}</span>
             </div>
           </div>
           <div class="header-actions">
             <el-button round @click="helpOpen = true">{{ t('帮助') }}</el-button>
             <el-button
-              v-if="active !== 'network'"
+              v-if="!['network', 'power'].includes(active)"
               type="primary"
               round
-              :loading="loading"
+              :loading="activePhase === 'loading' || (active === 'selfupdate' && appUpdateChecking)"
               :disabled="busy"
               @click="onRefresh"
               >{{ t('刷新') }}</el-button
@@ -455,8 +467,26 @@ async function cancelUpdateDownload() {
         <RdpSafetyBanner />
         <HelpDialog v-model="helpOpen" @navigate="active = $event" />
         <el-main class="app-main" :aria-busy="loading || busy">
+          <div
+            v-if="activePhase === 'failed' && updatedAt[active]"
+            class="status-notice"
+            role="alert"
+          >
+            {{ t('刷新失败，当前为上次结果，请重试') }}
+          </div>
           <KeepAlive :max="MENUS.length">
-            <SystemLogsView v-if="active === 'systemlogs'" ref="systemLogsView" />
+            <div v-if="activePhase && !updatedAt[active]" :data-view="active">
+              <div v-if="activePhase === 'failed'" class="status-notice" role="alert">
+                {{ t('状态读取失败，请刷新重试') }}
+              </div>
+              <el-skeleton v-else animated :rows="4" />
+            </div>
+            <SystemLogsView
+              v-else-if="active === 'systemlogs'"
+              ref="systemLogsView"
+              @loaded="stamp('systemlogs')"
+              @cleared="delete updatedAt.systemlogs"
+            />
             <NetworkView v-else-if="active === 'network'" @checked="networkSummary = $event" />
             <OverviewView
               v-else-if="active === 'overview'"
@@ -470,7 +500,7 @@ async function cancelUpdateDownload() {
               v-else-if="active === 'account'"
               :accounts="state.accounts"
               :form="form"
-              :busy="busy"
+              :busy="controlsBusy"
               :lockout-disabled="state.lockoutDisabled"
               :lockout-unknown="state.lockoutUnknown"
               :lockout-detail="state.lockoutDetail"
@@ -504,7 +534,7 @@ async function cancelUpdateDownload() {
               v-else-if="active === 'rdp'"
               :status="status"
               :form="form"
-              :busy="busy"
+              :busy="controlsBusy"
               :history="rdpHistory"
               :history-loading="rdpHistoryLoading"
               @clear-history="actions.onRdpClearHistory"
@@ -520,7 +550,7 @@ async function cancelUpdateDownload() {
               :status="status"
               :rules="firewallRules"
               :form="form"
-              :busy="busy"
+              :busy="controlsBusy"
               @allow="actions.onFwAllow"
               @remove="actions.onFwRemove"
               @remove-row="actions.onFwRemovePort"
@@ -535,7 +565,7 @@ async function cancelUpdateDownload() {
             <HardenView
               v-else-if="active === 'harden'"
               :status="status"
-              :busy="busy"
+              :busy="controlsBusy"
               @disable-smb1="actions.onDisableSMBv1"
               @harden-winrm="actions.onHardenWinRM"
               @restrict-anonymous="actions.onRestrictAnonymous"
@@ -543,7 +573,7 @@ async function cancelUpdateDownload() {
             <DefenderView
               v-else-if="active === 'defender'"
               :status="status"
-              :busy="busy"
+              :busy="controlsBusy"
               @disable="actions.onDisableDefender"
               @enable="actions.onEnableDefender"
             />
@@ -552,7 +582,7 @@ async function cancelUpdateDownload() {
               :status="status"
               :zones="timeZones"
               :form="form"
-              :busy="busy"
+              :busy="controlsBusy"
               @apply-tz="actions.onApplyTZ"
               @save-ntp="actions.onSaveNTP"
               @sync="actions.onSyncNTP"
@@ -561,7 +591,7 @@ async function cancelUpdateDownload() {
             <PowerView
               v-else-if="active === 'power'"
               :form="form"
-              :busy="busy"
+              :busy="controlsBusy"
               @lock="actions.onLock"
               @restart="actions.onRestart"
               @shutdown="actions.onShutdown"
@@ -570,14 +600,14 @@ async function cancelUpdateDownload() {
             <UpdateView
               v-else-if="active === 'update'"
               :status="status"
-              :busy="busy"
+              :busy="controlsBusy"
               @disable="actions.onDisableUpdate"
               @enable="actions.onEnableUpdate"
             />
             <SelfUpdateView
               v-else-if="active === 'selfupdate'"
               :info="appUpdate"
-              :busy="busy"
+              :busy="controlsBusy"
               :checking="appUpdateChecking"
               :auto-download="autoDownload"
               @update:auto-download="(value) => (autoDownload = value)"
@@ -646,8 +676,17 @@ async function cancelUpdateDownload() {
   text-overflow: ellipsis;
 }
 
-.brand__meta {
-  padding: 0 18px 10px;
+.language-picker {
+  margin: 6px 12px 10px;
+  width: calc(100% - 24px);
+}
+.status-notice {
+  padding: 12px 16px;
+  background: #fff7ed;
+  color: #92400e;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  margin-bottom: 12px;
 }
 
 .brand__ver {
@@ -662,7 +701,10 @@ async function cancelUpdateDownload() {
 }
 
 .side-menu {
-  --el-menu-item-height: 40px;
+  scrollbar-width: thin;
+  scrollbar-color: #7892ae transparent;
+  --el-menu-item-height: clamp(30px, calc((100vh - 200px) / 12), 42px);
+  --el-menu-base-level-padding: 14px;
   border-right: none;
   flex: 1;
   padding: 4px 12px 12px;
@@ -687,6 +729,9 @@ async function cancelUpdateDownload() {
 }
 
 .aside-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 10px 18px;
   font-size: 11px;
   color: var(--wt-sidebar-muted);
@@ -740,5 +785,38 @@ async function cancelUpdateDownload() {
   padding: 18px 22px 14px;
   overflow: auto;
   min-height: 0;
+}
+@media (max-height: 620px) {
+  .brand {
+    padding: 6px 16px 4px;
+  }
+  .brand__logo {
+    width: 30px;
+    height: 30px;
+  }
+  .brand__sub {
+    display: none;
+  }
+  .language-picker {
+    margin: 2px 12px 4px;
+  }
+  .aside-foot {
+    padding: 3px 16px;
+  }
+  .side-menu {
+    padding: 2px 10px;
+    --el-menu-item-height: clamp(28px, calc((100vh - 120px) / 12), 40px);
+  }
+  .side-menu :deep(.el-menu-item) {
+    font-size: 13px;
+    margin-bottom: 0;
+  }
+  .app-header {
+    height: 52px;
+    padding: 0 16px;
+  }
+  .app-main {
+    padding: 12px 16px;
+  }
 }
 </style>

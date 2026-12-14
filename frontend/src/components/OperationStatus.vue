@@ -28,6 +28,8 @@ const label = computed(() =>
 )
 const summary = computed(() => {
   const detail = props.operation.detail || ''
+  if (props.operation.phase === 'warning' && detail.includes(t('当前状态与操作目标不符')))
+    return t('当前状态与操作目标不符')
   if (props.operation.phase === 'completed' && detail.length <= 60 && !/[\r\n]/.test(detail))
     return detail ? t(detail) : label.value
   return label.value

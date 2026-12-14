@@ -1,23 +1,20 @@
 ### 更新内容
 
-- 网络检查新增 TCPing 多次采样、成功率和连接耗时。MTR 可设置轮数、停止并保留已取得结果。
-- 新增 IPv4/IPv6 公网出口查询，可指定本机源 IP，并排查看本机地址与查询端点看到的地址。
-- 系统信息新增磁盘余量、运行时长、服务状态、近期异常和可预览的故障摘要。
-- 顶部新增帮助。首次启动弹出新手指引，可直接打开常用功能或当前语言的在线文档。
-- 统一侧栏顺序、三语文档和截图，清理旧截图及已被保护流程替代的远程桌面代码。
+- 修复部分 Windows 系统读取事件日志时的字符编码问题。系统日志、远程登录和系统健康查询统一使用 UTF-8 传输。
+- 账户列表刷新时锁定操作，切换账户时清空密码输入。无法确认远程桌面连接状态时暂停提交配置，减少后台查询对回滚任务的阻塞。
+- 改进 Windows 更新状态复查和错误提示，避免检查更新失败后继续显示旧结论。
+- 优化小窗口布局、长列表和三语提示。切换页面或收起高级诊断后仍可停止 MTR。
 
-本机 Windows 已验证 IPv4/IPv6 回环源地址绑定、TCPing、MTR 停止和公网 IPv4 出口。Windows Server、VPS 和公网 IPv6 多跳仍待实机验证。
-
-**此前已安装任何早期 1.2.0 构建的用户需手动下载并替换 EXE。** 自动更新按版本号比较，无法识别同版本号的新包。
+本机已验证管理员密码策略读取和远程登录日志查询。远程桌面保护状态的并发修复已通过模拟回归，尚未在管理员环境中复测。未实测远程断线恢复或跨重启回滚。
 
 ### Changes
 
-- Added repeated TCPing with success rate and connection timings, configurable and cancellable MTR, and IPv4/IPv6 public egress lookup with optional local source binding.
-- Added disk space, uptime, service status, recent system events and a previewable troubleshooting summary.
-- Added a first-run guide and a Help button linking to the current language's documentation. The sidebar and documentation follow the same order.
-- Verified public IPv4 checks on a local Windows computer. Windows Server, VPS and public IPv6 multi-hop tests remain pending.
+- Fixed Unicode handling in Windows system events, remote login reports and health checks.
+- Recheck account selection before applying changes and clear password fields when switching accounts. Block remote desktop configuration when connection status is unknown and reduce lock contention during idle checks.
+- Improved Windows Update verification and cleared stale app update results on failure.
+- Improved compact layouts, long lists and localized messages. MTR can still be stopped after switching pages or collapsing advanced diagnostics.
 
-Users with any earlier 1.2.0 build must download and replace the executable manually. Automatic updates require a higher version number.
+Administrator checks covered password policy and remote login logs. The RDP status concurrency fix passed simulated tests. Elevated retesting, remote disconnect recovery and rollback across reboots remain unverified.
 
 ### 下载与校验 / Download and verification
 

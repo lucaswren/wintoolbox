@@ -1,23 +1,23 @@
 :root {
   --wt-sidebar-bg: #15202b;
   --wt-sidebar-bg-2: #1c2a38;
-  --wt-sidebar-active: #3b82f6;
+  --wt-sidebar-active: #2563eb;
   --wt-sidebar-active-soft: rgba(59, 130, 246, 0.18);
   --wt-sidebar-text: #c5d0dc;
-  --wt-sidebar-muted: #8494a7;
+  --wt-sidebar-muted: #a8b9cd;
   --wt-page-bg: #eef2f6;
   --wt-surface: #ffffff;
   --wt-border: #e2e8f0;
   --wt-border-soft: #edf1f5;
   --wt-text-primary: #1e293b;
   --wt-text-regular: #475569;
-  --wt-text-secondary: #64748b;
+  --wt-text-secondary: #52657a;
   --wt-text-placeholder: #94a3b8;
   --wt-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
   --wt-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.06);
   --wt-radius: 12px;
   --wt-radius-sm: 10px;
-  --wt-accent: #3b82f6;
+  --wt-accent: #2563eb;
   --wt-status-bg: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
   --wt-desc-label-width: 150px;
 }
@@ -288,4 +288,79 @@ body,
   .app-aside {
     width: 210px !important;
   }
+}
+
+body {
+  --el-color-primary: #205dc5;
+  --el-color-success: #137554;
+  --el-color-danger: #bf3340;
+  --el-color-warning: #985111;
+  --el-color-primary-light-3: #164baa;
+  --el-color-success-light-3: #0e6348;
+  --el-color-danger-light-3: #a52130;
+  --el-color-warning-light-3: #803f08;
+  --el-text-color-regular: #3d5067;
+  --el-text-color-secondary: #586b81;
+}
+.app-shell .el-button:not(.is-link) {
+  border-radius: 8px;
+}
+.app-shell .el-button.is-round {
+  border-radius: 18px;
+}
+.app-shell .el-button:focus-visible,
+.side-menu .el-menu-item:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: -2px;
+}
+.app-main .wt-card {
+  --el-card-padding: 18px;
+  box-shadow: 0 2px 5px #243b5510;
+}
+.app-main .wt-card .el-card__header {
+  padding: 14px 18px;
+  font-size: 15px;
+}
+.app-main .wt-card .el-form:not(.el-form--inline) .el-form-item:last-child {
+  margin-bottom: 0;
+}
+@media (max-height: 620px) {
+  .page-desc {
+    margin-bottom: 10px;
+  }
+  .app-main .wt-card {
+    --el-card-padding: 14px;
+    margin-bottom: 12px;
+  }
+  .app-main .wt-card .el-card__header {
+    padding: 10px 14px;
+  }
+  .wt-status-block {
+    padding: 10px 12px;
+    margin-bottom: 12px;
+  }
+  .app-main .el-form-item {
+    margin-bottom: 12px;
+  }
+  .app-main-wrap:has(.rdp-safety-banner) .op-log .op-log__body {
+    height: clamp(46px, 10vh, 64px);
+    margin-top: 2px;
+  }
+  .app-main-wrap:has(.rdp-safety-banner) .op-log {
+    padding: 2px 14px;
+  }
+}
+
+.app-main .wt-card .el-form--inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.app-main .wt-card .el-form--inline .el-form-item {
+  margin-right: 0;
+  margin-bottom: 0;
+  vertical-align: middle;
+}
+.el-form--inline .wt-actions {
+  margin-top: 0;
 }

@@ -272,7 +272,28 @@ try {
     return
   }
   if ($Action -eq 'Status') {
-    try { Get-Health $state | ConvertTo-Json -Depth 6 -Compress }
+    # Idle firewall enumeration can exceed the mutex wait budget. Let other
+    # instances proceed, then discard the snapshot if a transaction intervened.
+    $idle = !(Is-Pending $state)
+    if ($idle) {
+      $before = if ($state) { $state.ID + '/' + $state.Phase } else { '' }
+      $mutex.ReleaseMutex()
+      $locked = $false
+    }
+    $failure = $null
+    try { $health = Get-Health $state }
+    catch { $failure = $_.Exception.Message }
+    if ($idle) {
+      try { $locked = $mutex.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $locked = $true }
+      if (!$locked) { throw 'Another RDP safety operation is running.' }
+      $state = Read-State
+      $after = if ($state) { $state.ID + '/' + $state.Phase } else { '' }
+      if ($before -ne $after) { $failure = 'RDP state changed during diagnostics. Refresh to verify.' }
+    }
+    try {
+      if ($null -ne $failure) { throw $failure }
+      $health | ConvertTo-Json -Depth 6 -Compress
+    }
     catch {
       # A broken CIM/firewall provider must not hide an armed recovery task.
       [pscustomobject]@{

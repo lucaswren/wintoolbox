@@ -9,7 +9,7 @@
 3. 双击程序，在 Windows 权限提示中确认。遇到 SmartScreen 时，先确认下载来源和校验值，再选择 **更多信息 → 仍要运行**。
 
 ```powershell
-Get-FileHash .\WinToolBox-v1.2.0-windows-amd64.exe -Algorithm SHA256
+Get-FileHash .\WinToolBox-v1.2.1-windows-amd64.exe -Algorithm SHA256
 ```
 
 首次启动时，如果电脑缺少 Microsoft WebView2，工具会联网下载并安装。进入界面后，可在左上角切换语言，工具会记住你的选择。

@@ -64,7 +64,7 @@ func Read(ctx context.Context, days, limit int) (Report, error) {
 	if days < 1 || days > 90 || limit < 50 || limit > 1000 {
 		return Report{}, fmt.Errorf("日志范围须为 1–90 天，条数须为 50–1000")
 	}
-	out, err := syscmd.RunPSContext(ctx, fmt.Sprintf("$days=%d; $limit=%d\n%s", days, limit, collector))
+	out, err := syscmd.RunPSJSONContext(ctx, fmt.Sprintf("$days=%d; $limit=%d\n%s", days, limit, collector))
 	if err != nil {
 		return Report{}, fmt.Errorf("读取系统日志失败: %w", err)
 	}

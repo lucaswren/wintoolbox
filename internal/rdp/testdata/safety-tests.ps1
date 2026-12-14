@@ -42,6 +42,11 @@ function Restart-Service { param($Name,[switch]$Force)
   $global:fake.Restarts++; $global:fake.Listening=$global:fake.Port
 }
 function Get-NetFirewallProfile { param($PolicyStore)
+  if ($global:fake.ContainsKey('InjectPending')) {
+    $global:fake.ScanLocked = $locked
+    [pscustomobject]@{ID='new-change';Phase='armed';Kind='port';Deadline=[datetime]::UtcNow.AddMinutes(5)} |
+      Export-Clixml -LiteralPath (Join-Path $root 'pending.xml') -Depth 12
+  }
   if ($global:fake.ProviderFail) { throw 'Mock provider failed' }
   foreach ($name in @('Domain','Private','Public')) { [pscustomobject]@{Name=$name;Enabled=$global:fake.Firewall;DefaultInboundAction='Block';AllowLocalFirewallRules=$global:fake.LocalRules} }
 }
@@ -111,6 +116,13 @@ function Expect-Failure([scriptblock]$body, [string]$pattern) {
   Assert $failed ('Expected rejection: ' + $pattern)
 }
 
+Reset-Fixture
+$status = (& $Script -Action Status | ConvertFrom-Json)
+Assert ($status.port -eq 3389 -and !$status.pending) ("Idle diagnostics returned: " + ($status.warnings -join ', '))
+$global:fake.InjectPending = $true
+$status = (& $Script -Action Status | ConvertFrom-Json)
+Assert ($global:fake.ScanLocked -eq $false) 'Idle scan releases transaction mutex'
+Assert ($status.pending -and $status.transaction -eq 'new-change' -and !$status.canConfirm -and $status.port -eq 0) 'Concurrent transaction supersedes idle snapshot'
 Reset-Fixture
 $global:fake.TaskFail=$true
 Expect-Failure { Apply 'whitelist' '192.0.2.1/32' } '*could not be armed*'

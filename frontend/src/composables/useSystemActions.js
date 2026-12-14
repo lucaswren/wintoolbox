@@ -9,32 +9,39 @@ export function useSystemActions({
   refresh,
   form,
   state,
-  ensureFirewallRules,
   ensureRdpHistory,
   getModule,
 }) {
   const run = createRunner({ busy, appendLog, refresh, getModule, operation })
 
   function normalizePowerDelay() {
-    const n = Number(form.powerDelay)
-    if (!Number.isFinite(n) || n < 0) return 60
-    const d = Math.floor(n)
-    if (d > 604800) return 604800
-    return d
+    const n = form.powerDelay
+    if (Number.isInteger(n) && n >= 0 && n <= 604800) return n
+    ElMessage.warning(t('请输入 0 到 604800 之间的整数秒数。'))
+    return null
   }
 
+  function accountWrite(user, write) {
+    const selected = state.accounts.find((a) => a.name === user)
+    return () => {
+      if (!selected || form.accUser !== user || !state.accounts.includes(selected))
+        throw Error(t('账户已变化，请重新选择'))
+      return write()
+    }
+  }
   return {
     onAccRename: async () => {
       const user = form.accUser
       const newName = form.accNewName.trim()
       const ok = await run(
-        async () => {
+        accountWrite(user, async () => {
           await api.renameAccount(user, newName)
           form.accUser = newName
           form.accNewName = ''
-        },
+        }),
         t('用户名已修改，请在下次登录时使用新名称'),
         {
+          verify: (s) => s.accounts?.some((a) => a.name === newName),
           confirm: t(
             '确认将用户 [{0}] 改名为 [{1}]？用户文件夹路径保持不变；当前登录用户建议注销后重新登录。',
             [user, newName],
@@ -56,10 +63,11 @@ export function useSystemActions({
         ElMessage.warning(msg)
         return
       }
+      const user = form.accUser
       const ok = await run(
-        () => api.changeAccountPassword(form.accUser, form.accPass1, form.accPass2),
+        accountWrite(user, () => api.changeAccountPassword(user, form.accPass1, form.accPass2)),
         t('密码已修改'),
-        { confirm: t('确认修改用户 [{0}] 的密码？', [form.accUser]) },
+        { confirm: t('确认修改用户 [{0}] 的密码？', [user]) },
       )
       if (ok) {
         form.accPass1 = ''
@@ -68,23 +76,40 @@ export function useSystemActions({
     },
     onAccEnabled: (enabled) => {
       const action = enabled ? t('启用') : t('禁用')
-      run(() => api.setAccountEnabled(form.accUser, enabled), t('账户已') + action, {
-        confirm: t('确认{0}用户 [{1}]？', [action, form.accUser]),
-      })
+      const user = form.accUser
+      return run(
+        accountWrite(user, () => api.setAccountEnabled(user, enabled)),
+        t('账户已') + action,
+        {
+          verify: (s) =>
+            s.accounts?.some((a) => a.name === user && !a.enabledUnknown && a.enabled === enabled),
+          confirm: t('确认{0}用户 [{1}]？', [action, user]),
+        },
+      )
     },
     onAccAdmin: (admin) => {
       const action = admin ? t('设为管理员') : t('取消管理员')
-      run(() => api.setAccountAdmin(form.accUser, admin), t('已') + action, {
-        confirm: t('确认对 [{0}] {1}？', [form.accUser, action]),
-      })
+      const user = form.accUser
+      return run(
+        accountWrite(user, () => api.setAccountAdmin(user, admin)),
+        t('已') + action,
+        {
+          verify: (s) =>
+            s.accounts?.some((a) => a.name === user && !a.adminUnknown && a.admin === admin),
+          confirm: t('确认对 [{0}] {1}？', [user, action]),
+        },
+      )
     },
     onDisableLockout: () =>
       run(() => api.disableAccountLockout(), t('账户锁定已关闭'), {
+        verify: (s) => s.lockoutDisabled === true,
         confirm: t('确认关闭账户锁定策略？将锁定阈值设为 0，并解锁当前已锁定的本地账户。'),
         confirmType: 'warning',
       }),
     onEnableLockout: () =>
       run(() => api.enableAccountLockout(), t('账户锁定已开启'), {
+        verify: (s) =>
+          s.lockoutThreshold === 10 && s.lockoutDuration === 30 && s.lockoutWindow === 30,
         confirm: t('确认开启账户锁定策略？将设置阈值=10、锁定时间=30 分钟、复位窗口=30 分钟。'),
         confirmType: 'warning',
       }),
@@ -93,6 +118,9 @@ export function useSystemActions({
         () => api.setAccountLockoutPolicy(threshold, durationMin, windowMin),
         t('账户锁定策略已更新'),
         {
+          verify: (s) =>
+            s.lockoutThreshold === threshold &&
+            (!threshold || (s.lockoutDuration === durationMin && s.lockoutWindow === windowMin)),
           confirm: t('确认应用锁定策略？阈值={0} · 锁定时间={1} 分钟 · 复位窗口={2} 分钟。', [
             threshold,
             durationMin,
@@ -105,16 +133,19 @@ export function useSystemActions({
     },
     onDisableGuest: () =>
       run(() => api.disableGuestAccount(), t('来宾账户已禁用'), {
+        verify: (s) => s.guestEnabled === false,
         confirm: t('确认禁用来宾（Guest）账户？'),
         confirmType: 'warning',
       }),
     onDisableAutoLogon: () =>
       run(() => api.disableAutoLogon(), t('自动登录已关闭'), {
+        verify: (s) => s.autoLogonEnabled === false,
         confirm: t('确认关闭自动登录？将关闭 AutoAdminLogon 并清除 DefaultPassword。'),
         confirmType: 'warning',
       }),
     onEnablePasswordPolicy: (minLen) =>
       run(() => api.enablePasswordPolicy(minLen), t('密码策略已更新'), {
+        verify: (s) => s.passwordMinLength === minLen && s.passwordComplexity === true,
         confirm: t('确认应用密码策略？最短长度={0}，并开启密码复杂度。', [minLen]),
         confirmType: 'warning',
       }),
@@ -140,6 +171,7 @@ export function useSystemActions({
       const enabling = !state.rdpEnabled
       const action = enabling ? t('开启') : t('关闭')
       return run(() => api.toggleRdp(), t('远程桌面已') + action, {
+        verify: (s) => s.rdpEnabled === enabling,
         confirm: t('确认{0}远程桌面？', [action]),
       })
     },
@@ -228,8 +260,9 @@ export function useSystemActions({
       }
       form.fwPort = port
       run(() => api.allowFirewallPort(port), t('已放行 TCP {0}', [port]), {
+        verify: (s) => s.rules?.some((r) => Number(r.port) === port && r.enabled),
         confirm: t('确认放行入站 TCP {0}？', [port]),
-      }).then((ok) => ok && ensureFirewallRules())
+      })
     },
     onFwRemove: () => {
       const port = normalizePort(form.fwPort, 0)
@@ -239,8 +272,9 @@ export function useSystemActions({
       }
       form.fwPort = port
       run(() => api.removeFirewallPort(port), t('已删除 TCP {0} 规则', [port]), {
+        verify: (s) => s.rules?.every((r) => Number(r.port) !== port),
         confirm: t('确认删除 TCP {0} 的放行规则？', [port]),
-      }).then((ok) => ok && ensureFirewallRules())
+      })
     },
     onFwRemovePort: (port) => {
       const p = normalizePort(port, 0)
@@ -249,37 +283,43 @@ export function useSystemActions({
         return
       }
       run(() => api.removeFirewallPort(p), t('已删除 TCP {0} 规则', [p]), {
+        verify: (s) => s.rules?.every((r) => Number(r.port) !== p),
         confirm: t('确认删除 TCP {0} 的放行规则？', [p]),
-      }).then((ok) => ok && ensureFirewallRules())
+      })
     },
     onFwClearAllAllowRules: () =>
       run(() => api.clearFirewallAllowRules(), t('已删除全部放行规则'), {
+        verify: (s) => s.rules?.length === 0,
         confirm: t(
           '确认删除所有 WinToolbox 放行规则（WinToolbox-Allow-*）？这不会影响远程桌面开关/端口，也不会影响禁 ping 规则。',
         ),
         confirmType: 'warning',
-      }).then((ok) => ok && ensureFirewallRules()),
+      }),
     onFwEnableAll: () =>
       run(() => api.setFirewallEnabled(true), t('配置已提交，等待重新连接确认'), {
         confirm: t('开启所有防火墙配置文件可能中断连接；五分钟内需重新连接确认，否则恢复。'),
       }),
     onFwDisableAll: () =>
       run(() => api.setFirewallEnabled(false), t('防火墙已全部关闭'), {
+        verify: (s) => s.firewallAllOff === true,
         confirm: t('确认关闭全部防火墙配置文件？关闭后本机将失去网络过滤保护。'),
         confirmType: 'warning',
       }),
     onFwDisablePing: () =>
       run(() => api.disablePing(), t('已禁用 ping'), {
+        verify: (s) => s.pingState === 'blocked',
         confirm: t('确认禁止外部通过 ping 探测本机？这会阻止入站 IPv4 / IPv6 ICMP Echo 请求。'),
         confirmType: 'warning',
       }),
     onFwEnablePing: () =>
       run(() => api.enablePing(), t('已恢复 ping'), {
+        verify: (s) => s.pingState === 'enabled',
         confirm: t('确认恢复本机对 ping 的响应？将删除 WinToolbox 创建的禁 ping 规则。'),
       }),
     onFwBlockRisk: () =>
       run(() => api.blockRiskPorts(), t('已拦截高危入站端口'), {
         title: t('拦高危入站端口'),
+        verify: (s) => s.riskPortsBlocked === true,
         confirm: t(
           '确认拦切入站 TCP 135 / 139 / 445 / 5985 / 5986？不含 3389。若本机依赖 SMB 共享或 WinRM，请谨慎操作。',
         ),
@@ -288,15 +328,18 @@ export function useSystemActions({
     onFwUnblockRisk: () =>
       run(() => api.unblockRiskPorts(), t('已移除高危端口拦截'), {
         title: t('移除高危拦截'),
+        verify: (s) => s.riskPortsBlocked === false && !s.riskPortsPartial,
         confirm: t('确认移除 WinToolbox 创建的高危端口拦截规则？'),
       }),
     onDisableSMBv1: () =>
       run(() => api.disableSMBv1(), t('SMBv1 已禁用'), {
+        verify: (s) => s.smb1Disabled === true,
         confirm: t('确认禁用 SMBv1？极旧设备将无法通过 SMB1 访问共享，可能需重启后完全生效。'),
         confirmType: 'warning',
       }),
     onHardenWinRM: () =>
       run(() => api.hardenWinRM(), t('WinRM 已限制'), {
+        verify: (s) => s.winrmHardened === true,
         confirm: t(
           '确认禁用 WinRM 服务并拦切入站 5985/5986？远程 PowerShell / 部分自动化工具将不可用。',
         ),
@@ -304,13 +347,17 @@ export function useSystemActions({
       }),
     onRestrictAnonymous: () =>
       run(() => api.restrictAnonymous(), t('已限制匿名枚举'), {
+        verify: (s) => s.anonymousOK === true,
         confirm: t('确认限制匿名枚举（RestrictAnonymous / RestrictAnonymousSAM）？'),
         confirmType: 'warning',
       }),
-    onApplyTZ: () =>
-      run(() => api.applyTimeZone(form.timeZone), t('时区已更新'), {
+    onApplyTZ: () => {
+      const zone = form.timeZone
+      return run(() => api.applyTimeZone(zone), t('时区已更新'), {
+        verify: (s) => s.timeZone === zone,
         confirm: t('确认修改时区？'),
-      }),
+      })
+    },
     onSaveNTP: () => {
       const server = String(form.ntpServer || '').trim()
       if (!server) {
@@ -319,6 +366,7 @@ export function useSystemActions({
       }
       form.ntpServer = server
       return run(() => api.saveNTPServer(server), t('NTP 已保存'), {
+        verify: (s) => s.ntpServer === server,
         confirm: t('确认保存 NTP 服务器为 {0}？', [server]),
       })
     },
@@ -341,6 +389,7 @@ export function useSystemActions({
     onLock: () => run(() => api.lockPC(), t('已锁定')),
     onRestart: () => {
       const d = normalizePowerDelay()
+      if (d === null) return
       const when = powerDelayLabel(d)
       run(() => api.restartPC(d), t('已计划{0}重启', [when]), {
         confirm: t('确认{0}重启这台计算机？系统将强制关闭应用，请先保存工作。', [when]),
@@ -350,6 +399,7 @@ export function useSystemActions({
     },
     onShutdown: () => {
       const d = normalizePowerDelay()
+      if (d === null) return
       const when = powerDelayLabel(d)
       run(() => api.shutdownPC(d), t('已计划{0}关机', [when]), {
         confirm: t('确认{0}关闭这台计算机？系统将强制关闭应用，请先保存工作。', [when]),
@@ -360,21 +410,27 @@ export function useSystemActions({
     onAbortPower: () => run(() => api.abortPower(), t('已取消关机/重启'), { skipRefresh: true }),
     onDisableUpdate: () =>
       run(() => api.disableUpdate(), t('更新已关闭'), {
+        verify: (s) => s.updateDisabled === true,
         confirm: t('确认关闭系统更新？关闭后将不再自动获取安全补丁。'),
       }),
-    onEnableUpdate: () =>
-      run(() => api.enableUpdate(), t('更新配置已还原'), {
+    onEnableUpdate: () => {
+      const hadBackup = state.updateHasBackup
+      return run(() => api.enableUpdate(), t('更新配置已还原'), {
+        verify: (s) => s.updateHasBackup === false && (hadBackup || s.updateDisabled === false),
         confirm: t(
           '确认还原关闭前的更新配置？原配置已禁用时将保持禁用。无备份时使用建议开启配置。',
         ),
-      }),
+      })
+    },
     onDisableDefender: () =>
       run(() => api.disableDefender(), t('实时防护已关闭'), {
+        verify: (s) => s.defenderDisabled === true,
         confirm: t('确认关闭 Windows Defender 实时防护？本机将暂时失去实时扫描保护。'),
         confirmType: 'warning',
       }),
     onEnableDefender: () =>
       run(() => api.enableDefender(), t('实时防护已启用'), {
+        verify: (s) => s.defenderDisabled === false,
         confirm: t('确认启用 Windows Defender 实时防护？这会开启防护，不会还原原来的关闭状态。'),
       }),
   }

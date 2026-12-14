@@ -28,14 +28,17 @@ defineEmits(['check', 'download', 'apply', 'cancel', 'update:autoDownload'])
         <div class="wt-status-line">
           <span class="wt-status-label">{{ t('当前') }}</span>
           <el-tag>{{ info?.currentVersion ? 'v' + info.currentVersion : '—' }}</el-tag>
-          <template v-if="info?.latestVersion">
+          <template v-if="info?.latestVersion && !info.checkFailed">
             <span class="wt-status-label">{{ t('最新') }}</span>
             <el-tag :type="info.hasUpdate ? 'warning' : 'success'">
               v{{ info.latestVersion }}
             </el-tag>
           </template>
+          <el-tag v-if="info?.checkFailed" disable-transitions type="warning">{{
+            t('检查失败')
+          }}</el-tag>
           <el-tag
-            v-if="info?.hasUpdate && info?.downloaded && info?.verified"
+            v-else-if="info?.hasUpdate && info?.downloaded && info?.verified"
             type="success"
             effect="dark"
             >{{ t('已下载·已校验') }}</el-tag
@@ -48,6 +51,7 @@ defineEmits(['check', 'download', 'apply', 'cancel', 'update:autoDownload'])
           }}</el-tag>
           <el-tag
             v-else-if="info?.latestVersion && !info?.hasUpdate"
+            disable-transitions
             type="success"
             effect="dark"
             >{{ t('已是最新') }}</el-tag
@@ -88,13 +92,19 @@ defineEmits(['check', 'download', 'apply', 'cancel', 'update:autoDownload'])
         >
         <el-button
           type="warning"
-          :disabled="busy || checking || !info?.hasUpdate || (info?.downloaded && info?.verified)"
+          :disabled="
+            busy ||
+            checking ||
+            info?.checkFailed ||
+            !info?.hasUpdate ||
+            (info?.downloaded && info?.verified)
+          "
           @click="$emit('download')"
           >{{ t('下载更新') }}</el-button
         >
         <el-button
           type="success"
-          :disabled="busy || checking || !info?.downloaded || !info?.verified"
+          :disabled="busy || checking || info?.checkFailed || !info?.downloaded || !info?.verified"
           @click="$emit('apply')"
           >{{ t('安装并重启') }}</el-button
         >

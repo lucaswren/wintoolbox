@@ -33,7 +33,7 @@ type HealthEvent struct {
 func ReadHealth(ctx context.Context) (Health, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := syscmd.RunPSQuickContext(ctx, healthScript)
+	out, err := syscmd.RunPSJSONContext(ctx, healthScript)
 	if err != nil {
 		return Health{}, err
 	}

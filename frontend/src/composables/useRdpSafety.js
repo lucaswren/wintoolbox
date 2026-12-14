@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api } from '../api/index.js'
 
 // Shared by the global recovery banner and the RDP page. A failed refresh must
@@ -6,6 +6,8 @@ import { api } from '../api/index.js'
 const status = ref(null)
 const error = ref('')
 const loading = ref(false)
+// A provider failure still returns the rollback transaction, with port zero.
+const unavailable = computed(() => !status.value || !!error.value || status.value.port === 0)
 let request
 export function useRdpSafety() {
   function refresh() {
@@ -28,5 +30,5 @@ export function useRdpSafety() {
       })
     return request
   }
-  return { status, error, loading, refresh }
+  return { status, error, loading, unavailable, refresh }
 }

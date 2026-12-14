@@ -3,7 +3,7 @@
 # WinToolBox
 
 WinToolBox is a Windows administration toolkit for inspecting system information and managing local accounts, Remote Desktop, firewall rules, Microsoft Defender, time synchronization, power, and updates. Built with Go, Wails, Vue and Element Plus.
-Version: v1.2.0
+Version: v1.2.1
 
 ## Languages and documentation
 
@@ -61,7 +61,7 @@ Run `WinToolBox.exe` and accept UAC elevation, or select **Run as administrator*
 Download from [GitHub Releases](https://github.com/lucaswren/wintoolbox/releases/latest). The executable currently has no Authenticode signature, so the browser or SmartScreen may block it. Confirm its source and compare the release SHA256 before selecting **Keep**, or **More info → Run anyway**.
 
 ```powershell
-Get-FileHash .\WinToolBox-v1.2.0-windows-amd64.exe -Algorithm SHA256
+Get-FileHash .\WinToolBox-v1.2.1-windows-amd64.exe -Algorithm SHA256
 ```
 
 ## Architecture
@@ -90,11 +90,11 @@ go test ./...
 go vet ./...
 ```
 
-## 1.2.0
+## 1.2.1
 
-Network checks include TCPing, stoppable MTR and IPv4/IPv6 public egress lookup with optional source selection. Users with an earlier 1.2.0 build need to replace the executable manually.
+Fixed event log decoding on localized Windows systems. Account changes now recheck the selected user. The remote desktop panel blocks changes when connection status is unknown.
 
-[Release 1.2.0](https://github.com/lucaswren/wintoolbox/releases/tag/v1.2.0)
+[Release 1.2.1](https://github.com/lucaswren/wintoolbox/releases/tag/v1.2.1)
 
 ## v1.1.2 release notes
 

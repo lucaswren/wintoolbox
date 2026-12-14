@@ -1,7 +1,7 @@
 <script setup>
 import { t } from '../i18n/index.js'
 
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onDeactivated, onBeforeUnmount } from 'vue'
 import { FORM_LABEL_WIDTH, FORM_LABEL_WIDTH_WIDE } from '../constants.js'
 
 const props = defineProps({
@@ -146,10 +146,12 @@ function markPasswordDirty() {
 
 const canApplyCustomLockout = computed(() => {
   if (props.busy || props.lockoutUnknown) return false
-  if (!Number.isFinite(customThreshold.value)) return false
+  if (!Number.isInteger(customThreshold.value)) return false
   if (customThreshold.value < 0) return false
   if (customThreshold.value === 0) return true
   return (
+    Number.isInteger(customDurationMin.value) &&
+    Number.isInteger(customWindowMin.value) &&
     customDurationMin.value >= 1 &&
     customWindowMin.value >= 1 &&
     customDurationMin.value >= customWindowMin.value
@@ -163,12 +165,21 @@ const canDisableAutoLogon = computed(
   () => !props.busy && !props.autoLogonUnknown && props.autoLogonEnabled,
 )
 
+function clearPasswords() {
+  props.form.accPass1 = ''
+  props.form.accPass2 = ''
+}
+onDeactivated(clearPasswords)
+onBeforeUnmount(clearPasswords)
+watch(accountTab, clearPasswords)
 const hasSelected = computed(() => !!selected.value)
 watch(
   () => props.form.accUser,
   () => {
+    clearPasswords()
     props.form.accNewName = ''
   },
+  { flush: 'sync' },
 )
 const canRename = computed(
   () =>
@@ -198,8 +209,9 @@ const canSetAdmin = computed(
           <el-form :label-width="FORM_LABEL_WIDTH" class="wt-form-row">
             <el-form-item :label="t('用户')">
               <el-select
-                :disabled="busy"
                 v-model="form.accUser"
+                popper-class="account-options"
+                :disabled="busy"
                 :placeholder="t('选择用户')"
                 style="width: 100%"
               >
@@ -237,6 +249,7 @@ const canSetAdmin = computed(
               <el-input
                 v-model="form.accPass1"
                 type="password"
+                :disabled="busy"
                 show-password
                 autocomplete="new-password"
               />
@@ -245,6 +258,7 @@ const canSetAdmin = computed(
               <el-input
                 v-model="form.accPass2"
                 type="password"
+                :disabled="busy"
                 show-password
                 autocomplete="new-password"
               />
@@ -262,24 +276,24 @@ const canSetAdmin = computed(
                 >
                 <el-button
                   type="success"
-                  :disabled="!canSetEnabled"
+                  :disabled="!canSetEnabled || selected?.enabled"
                   @click="$emit('set-enabled', true)"
                   >{{ t('启用') }}</el-button
                 >
                 <el-button
                   type="danger"
-                  :disabled="!canSetEnabled || selected?.current"
+                  :disabled="!canSetEnabled || !selected?.enabled || selected?.current"
                   @click="$emit('set-enabled', false)"
                   >{{ t('禁用') }}</el-button
                 >
                 <el-button
                   type="warning"
-                  :disabled="!canSetAdmin"
+                  :disabled="!canSetAdmin || selected?.admin"
                   @click="$emit('set-admin', true)"
                   >{{ t('设为管理员') }}</el-button
                 >
                 <el-button
-                  :disabled="!canSetAdmin || selected?.current"
+                  :disabled="!canSetAdmin || !selected?.admin || selected?.current"
                   @click="$emit('set-admin', false)"
                   >{{ t('取消管理员') }}</el-button
                 >
@@ -346,7 +360,7 @@ const canSetAdmin = computed(
               <div class="wt-actions">
                 <el-button
                   type="primary"
-                  :disabled="busy"
+                  :disabled="busy || !Number.isInteger(customMinLen)"
                   @click="$emit('enable-password-policy', customMinLen)"
                   >{{ t('应用密码策略') }}</el-button
                 >
@@ -455,5 +469,9 @@ const canSetAdmin = computed(
 .rename-action {
   width: 100%;
   min-width: 0;
+}
+/* The popup is teleported to body, outside the scoped view. */
+:global(.account-options .el-select-dropdown__wrap) {
+  max-height: min(274px, calc(50vh - 42px));
 }
 </style>

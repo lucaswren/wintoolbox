@@ -8,6 +8,7 @@ const detailFail = '获取失败'
 export function useAppState({ appendLog }) {
   const loading = ref(false)
   const updatedAt = reactive({})
+  const phases = reactive({})
   const overviewDetailLoading = ref(false)
   const firewallRules = ref([])
   const timeZones = ref([])
@@ -29,6 +30,7 @@ export function useAppState({ appendLog }) {
     'time',
     'update',
   ]
+  for (const key of statusModules) phases[key] = 'idle'
   let rulesSeq = 0
   let lastWarnings = []
 
@@ -37,15 +39,15 @@ export function useAppState({ appendLog }) {
     accounts: [],
     rdpEnabled: false,
     rdpPort: 3389,
-    rdpAvailable: true,
+    rdpAvailable: false,
     rdpNLA: false,
-    rdpNLAUnknown: false,
+    rdpNLAUnknown: true,
     updateDisabled: false,
     updateHasBackup: false,
-    updateUnknown: false,
+    updateUnknown: true,
     updateDetail: '',
     defenderDisabled: false,
-    defenderUnknown: false,
+    defenderUnknown: true,
     defenderDetail: '',
     firewallSummary: '',
     firewallDomain: '',
@@ -56,29 +58,29 @@ export function useAppState({ appendLog }) {
     pingBlocked: false,
     pingIPv4Blocked: false,
     pingIPv6Blocked: false,
-    pingState: 'enabled',
+    pingState: 'unknown',
     riskPortsBlocked: false,
     riskPortsPartial: false,
-    riskPortsUnknown: false,
+    riskPortsUnknown: true,
     riskPortsDetail: '',
     riskPorts: [],
     timeText: '',
     timeZone: '',
-    timeUnknown: false,
+    timeUnknown: true,
     ntpServer: '',
     warnings: [],
     lockoutDisabled: false,
-    lockoutUnknown: false,
+    lockoutUnknown: true,
     lockoutDetail: '',
     lockoutThreshold: -1,
     lockoutDuration: -1,
     lockoutWindow: -1,
     guestExists: false,
     guestEnabled: false,
-    guestUnknown: false,
+    guestUnknown: true,
     guestDetail: '',
     autoLogonEnabled: false,
-    autoLogonUnknown: false,
+    autoLogonUnknown: true,
     autoLogonDetail: '',
     passwordMinLength: -1,
     passwordComplexity: false,
@@ -86,13 +88,13 @@ export function useAppState({ appendLog }) {
     passwordUnknown: true,
     passwordPolicyDetail: '',
     smb1Disabled: false,
-    smb1Unknown: false,
+    smb1Unknown: true,
     smb1Detail: '',
     winrmHardened: false,
-    winrmUnknown: false,
+    winrmUnknown: true,
     winrmDetail: '',
     anonymousOK: false,
-    anonymousUnknown: false,
+    anonymousUnknown: true,
     anonymousDetail: '',
   })
 
@@ -136,7 +138,7 @@ export function useAppState({ appendLog }) {
     state.pingBlocked = !!st.pingBlocked
     state.pingIPv4Blocked = !!st.pingIPv4Blocked
     state.pingIPv6Blocked = !!st.pingIPv6Blocked
-    state.pingState = st.pingState || 'enabled'
+    state.pingState = st.pingState || 'unknown'
     state.riskPortsBlocked = !!st.riskPortsBlocked
     state.riskPortsPartial = !!st.riskPortsPartial
     state.riskPortsUnknown = !!st.riskPortsUnknown
@@ -187,7 +189,8 @@ export function useAppState({ appendLog }) {
       form.ntpServer = st.ntpServer
     }
 
-    if (state.accounts.length) {
+    if (!state.accounts.length) form.accUser = ''
+    else {
       const stillThere = state.accounts.some((a) => a.name === form.accUser)
       if (!form.accUser || !stillThere) {
         const cur = state.accounts.find((a) => a.current)
@@ -249,13 +252,17 @@ export function useAppState({ appendLog }) {
   async function refresh(showLog = false, invalidate = false, queueDetail = false, module = '') {
     const seq = ++statusSeq
     const requested = module ? [module] : statusModules
-    for (const key of requested) latestStatus.set(key, seq)
+    for (const key of requested) {
+      latestStatus.set(key, seq)
+      phases[key] = 'loading'
+    }
     pendingStatus++
     loading.value = true
     try {
       const snapshot = module
         ? await api.getModuleStatus(module, invalidate)
         : await api.getStatus(invalidate)
+      if (!snapshot) throw Error(t('状态读取失败，请刷新重试'))
       const current = requested.filter((key) => latestStatus.get(key) === seq)
       if (!current.length) return snapshot
       let st = snapshot
@@ -265,12 +272,16 @@ export function useAppState({ appendLog }) {
       }
       applyStatus(st)
       const collectedAt = new Date().toLocaleTimeString(locale.value, { hour12: false })
-      for (const key of current) updatedAt[key] = collectedAt
+      for (const key of current) {
+        updatedAt[key] = collectedAt
+        phases[key] = 'ready'
+      }
       if (!module && current.length === statusModules.length) updatedAt.all = collectedAt
       if (showLog) appendLog(t('已刷新'))
       if (queueDetail && current.includes('overview')) queueOverviewDetail()
       return snapshot
     } catch (e) {
+      for (const key of requested) if (latestStatus.get(key) === seq) phases[key] = 'failed'
       const msg = t(e?.message || String(e))
       appendLog(t('刷新失败: ') + msg)
       if (showLog) ElMessage.error(t('刷新失败: ') + msg)
@@ -287,6 +298,7 @@ export function useAppState({ appendLog }) {
       const list = (await api.getFirewallRules()) || []
       if (seq !== rulesSeq) return
       firewallRules.value = list
+      return list
     } catch (e) {
       if (seq !== rulesSeq) return
       firewallRules.value = []
@@ -323,6 +335,7 @@ export function useAppState({ appendLog }) {
   return {
     loading,
     updatedAt,
+    phases,
     overviewDetailLoading,
     state,
     form,

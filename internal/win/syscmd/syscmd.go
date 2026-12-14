@@ -61,6 +61,23 @@ func runWithTimeout(timeout time.Duration, name string, args ...string) (string,
 }
 
 func runContext(parent context.Context, timeout time.Duration, name string, args ...string) (string, error) {
+	return runCommand(parent, timeout, false, name, args...)
+}
+
+// RunPSJSONContext transports one JSON document without console code-page
+// conversion. Windows PowerShell can otherwise lose Unicode or change quotes
+// and backslashes after ConvertTo-Json has already escaped the text.
+func RunPSJSONContext(ctx context.Context, script string) (string, error) {
+	wrapped := "$document = & {\n" + script + "\n}\n" + `
+if ($document -isnot [string]) { throw 'Expected a single JSON document' }
+$payload = [System.Text.Encoding]::UTF8.GetBytes($document)
+$stream = [Console]::OpenStandardOutput()
+$stream.Write($payload, 0, $payload.Length)
+$stream.Flush()`
+	return runCommand(ctx, 30*time.Second, true, "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", wrapped)
+}
+
+func runCommand(parent context.Context, timeout time.Duration, jsonOutput bool, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	select {
@@ -72,10 +89,23 @@ func runContext(parent context.Context, timeout time.Duration, name string, args
 
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	var buf bytes.Buffer
+	var buf, diagnostics bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
+	if jsonOutput {
+		cmd.Stderr = &diagnostics
+	}
 	err := cmd.Run()
+	if jsonOutput {
+		if err == nil && ctx.Err() == nil && diagnostics.Len() == 0 {
+			return buf.String(), nil
+		}
+		// Never include partial event data in an error message.
+		if err == nil {
+			err = fmt.Errorf("PowerShell returned a diagnostic")
+		}
+		buf = diagnostics
+	}
 	out := decodeACP(buf.Bytes())
 	if ctx.Err() != nil {
 		msg := strings.TrimSpace(out)
